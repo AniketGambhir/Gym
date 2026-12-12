@@ -115,7 +115,13 @@ def init_db():
                     recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     INDEX idx_progress_member_id (member_id)
                 ) ENGINE=InnoDB"""
-            ]
+
+                """CREATE TABLE IF NOT EXISTS public_plans (
+                    plan_key VARCHAR(40) PRIMARY KEY,
+                    title VARCHAR(255) NOT NULL,
+                    content LONGTEXT NOT NULL,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB""",            ]
             for statement in statements:
                 cursor.execute(statement)
             connection.commit()
@@ -278,6 +284,29 @@ def add_progress(mid):
 def get_progress(mid):
     with db() as c: p=c.execute("SELECT * FROM progress WHERE member_id=? ORDER BY recorded_at",(mid,)).fetchall()
     return jsonify(progress=[dict(x) for x in p])
+
+
+@app.get("/api/public-plans")
+def public_plans():
+    with db() as c:
+        rows = c.execute("SELECT plan_key,title,content,updated_at FROM public_plans ORDER BY plan_key").fetchall()
+    return jsonify(plans={row["plan_key"]: {"title": row["title"], "content": row["content"], "updated_at": str(row["updated_at"])} for row in rows})
+
+@app.post("/api/public-plans")
+@trainer_required
+def save_public_plan():
+    d = request.get_json() or {}
+    key = (d.get("key") or "").strip()
+    title = (d.get("title") or "").strip()
+    content = (d.get("content") or "").strip()
+    if key not in ("workout", "diet") or not title or not content:
+        return jsonify(error="Choose a plan type and enter a title and plan details."), 400
+    with db() as c:
+        c.execute(
+            "INSERT INTO public_plans(plan_key,title,content) VALUES(?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),content=VALUES(content),updated_at=CURRENT_TIMESTAMP",
+            (key, title, content)
+        )
+    return jsonify(ok=True, message="Public plan updated.")
 
 @app.get("/api/trainer")
 def trainer(): return jsonify(name=TRAINER_NAME,phone=TRAINER_PHONE,whatsapp="https://wa.me/91"+TRAINER_PHONE)
