@@ -121,6 +121,15 @@ def init_db():
                     content LONGTEXT NOT NULL,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
                 ) ENGINE=InnoDB""",
+                """CREATE TABLE IF NOT EXISTS trainer_public_plans (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    plan_type VARCHAR(20) NOT NULL,
+                    title VARCHAR(255) NOT NULL,
+                    content LONGTEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX idx_trainer_public_plans_type (plan_type)
+                ) ENGINE=InnoDB""",
                 """CREATE TABLE IF NOT EXISTS trainer_resources (
                     id BIGINT PRIMARY KEY AUTO_INCREMENT,
                     resource_type VARCHAR(40) NOT NULL,
@@ -298,24 +307,55 @@ def get_progress(mid):
 @app.get("/api/public-plans")
 def public_plans():
     with db() as c:
-        rows = c.execute("SELECT plan_key,title,content,updated_at FROM public_plans ORDER BY plan_key").fetchall()
-    return jsonify(plans={row["plan_key"]: {"title": row["title"], "content": row["content"], "updated_at": str(row["updated_at"])} for row in rows})
+        rows = c.execute("SELECT id,plan_type,title,content,created_at,updated_at FROM trainer_public_plans ORDER BY plan_type,id DESC").fetchall()
+        legacy = c.execute("SELECT plan_key,title,content,updated_at FROM public_plans ORDER BY plan_key").fetchall()
+    plans = [{"id": row["id"], "type": row["plan_type"], "title": row["title"], "content": row["content"],
+              "created_at": str(row["created_at"]), "updated_at": str(row["updated_at"])} for row in rows]
+    existing = {(p["type"], p["title"]) for p in plans}
+    for row in legacy:
+        if (row["plan_key"], row["title"]) not in existing:
+            plans.append({"id": None, "type": row["plan_key"], "title": row["title"], "content": row["content"],
+                          "created_at": None, "updated_at": str(row["updated_at"]), "legacy": True})
+    return jsonify(plans=plans)
+
 
 @app.post("/api/public-plans")
 @trainer_required
-def save_public_plan():
+def create_public_plan():
     d = request.get_json() or {}
-    key = (d.get("key") or "").strip()
+    kind = (d.get("type") or "").strip().lower()
     title = (d.get("title") or "").strip()
     content = (d.get("content") or "").strip()
-    if key not in ("workout", "diet") or not title or not content:
-        return jsonify(error="Choose a plan type and enter a title and plan details."), 400
+    plan_id = d.get("id")
+    if kind not in ("workout", "diet") or not title or not content:
+        return jsonify(error="Choose workout or diet, then enter a plan name and details."), 400
+    if len(title) > 255:
+        return jsonify(error="Plan name must be 255 characters or fewer."), 400
     with db() as c:
-        c.execute(
-            "INSERT INTO public_plans(plan_key,title,content) VALUES(?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),content=VALUES(content),updated_at=CURRENT_TIMESTAMP",
-            (key, title, content)
-        )
-    return jsonify(ok=True, message="Public plan updated.")
+        if plan_id:
+            row = c.execute("SELECT id FROM trainer_public_plans WHERE id=?", (plan_id,)).fetchone()
+            if not row:
+                return jsonify(error="Plan not found. Refresh and try again."), 404
+            c.execute("UPDATE trainer_public_plans SET plan_type=?,title=?,content=? WHERE id=?",
+                      (kind, title, content, plan_id))
+            message = "Plan updated and saved permanently."
+        else:
+            cur = c.execute("INSERT INTO trainer_public_plans(plan_type,title,content) VALUES(?,?,?)",
+                            (kind, title, content))
+            plan_id = cur.lastrowid
+            message = "New plan saved permanently."
+    return jsonify(ok=True, id=plan_id, message=message)
+
+
+@app.delete("/api/public-plans/<int:plan_id>")
+@trainer_required
+def delete_public_plan(plan_id):
+    with db() as c:
+        cur = c.execute("DELETE FROM trainer_public_plans WHERE id=?", (plan_id,))
+        if cur.rowcount == 0:
+            return jsonify(error="Plan not found."), 404
+    return jsonify(ok=True, message="Plan deleted.")
+
 
 @app.get("/api/resources")
 def list_resources():
