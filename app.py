@@ -1,37 +1,144 @@
 from flask import Flask, request, jsonify, session, render_template
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
-import sqlite3, os, json
+import mysql.connector, os, json, threading
 from datetime import datetime
 
 app = Flask(__name__, static_folder="static")
 app.secret_key = os.environ.get("SECRET_KEY", "replace-this-secret-before-production")
-DB = os.environ.get("DATABASE_PATH", "gym.db")
 TRAINER_PHONE = "8623836283"
 TRAINER_NAME = "Pratik Mane"
 
-def db():
-    c = sqlite3.connect(DB)
-    c.row_factory = sqlite3.Row
-    return c
+_schema_ready = False
+_schema_lock = threading.Lock()
+
+def _connect():
+    required = ["DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME"]
+    missing = [key for key in required if not os.environ.get(key)]
+    if missing:
+        raise RuntimeError("Missing database environment variables: " + ", ".join(missing))
+    config = {
+        "host": os.environ["DB_HOST"],
+        "port": int(os.environ.get("DB_PORT", "4000")),
+        "user": os.environ["DB_USER"],
+        "password": os.environ["DB_PASSWORD"],
+        "database": os.environ["DB_NAME"],
+        "connection_timeout": 15,
+        "autocommit": False,
+        "ssl_verify_cert": True,
+        "ssl_verify_identity": True,
+    }
+    ca_path = os.environ.get("DB_SSL_CA")
+    if ca_path:
+        config["ssl_ca"] = ca_path
+    return mysql.connector.connect(**config)
+
+class DBSession:
+    def __init__(self, connection):
+        self.connection = connection
+        self.cursor = connection.cursor(dictionary=True)
+    def execute(self, sql, params=None):
+        self.cursor.execute(sql.replace("?", "%s"), params or ())
+        return self.cursor
+    def __enter__(self):
+        return self
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if exc_type:
+                self.connection.rollback()
+            else:
+                self.connection.commit()
+        finally:
+            self.cursor.close()
+            self.connection.close()
+        return False
 
 def init_db():
-    with db() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-        CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT NOT NULL, age INTEGER, gender TEXT, height REAL, weight REAL, target_weight REAL, goal TEXT, activity TEXT, workout_days INTEGER DEFAULT 3, phone TEXT, email TEXT, experience TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(user_id) REFERENCES users(id));
-        CREATE TABLE IF NOT EXISTS workouts(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, title TEXT NOT NULL, plan_json TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
-        CREATE TABLE IF NOT EXISTS diets(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, title TEXT NOT NULL, plan_json TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
-        CREATE TABLE IF NOT EXISTS progress(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, weight REAL NOT NULL, note TEXT DEFAULT '', recorded_at TEXT DEFAULT CURRENT_TIMESTAMP);
-        """)
-        admin_email = os.environ.get("TRAINER_EMAIL", "trainer@pratikmanefitness.in").lower()
-        admin_pass = os.environ.get("TRAINER_PASSWORD", "ChangeMe123!")
-        row = c.execute("SELECT id FROM users WHERE email=?", (admin_email,)).fetchone()
-        if not row:
-            c.execute("INSERT INTO users(name,email,password,role) VALUES(?,?,?,?)",
-                      (TRAINER_NAME, admin_email, generate_password_hash(admin_pass), "trainer"))
+    global _schema_ready
+    if _schema_ready:
+        return
+    with _schema_lock:
+        if _schema_ready:
+            return
+        connection = _connect()
+        cursor = connection.cursor()
+        try:
+            statements = [
+                """CREATE TABLE IF NOT EXISTS users (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    name VARCHAR(255) NOT NULL,
+                    email VARCHAR(255) NOT NULL UNIQUE,
+                    password VARCHAR(255) NOT NULL,
+                    role VARCHAR(30) NOT NULL DEFAULT 'member',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB""",
+                """CREATE TABLE IF NOT EXISTS members (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    user_id BIGINT NULL,
+                    name VARCHAR(255) NOT NULL,
+                    age INT NULL,
+                    gender VARCHAR(40) NULL,
+                    height DOUBLE NULL,
+                    weight DOUBLE NULL,
+                    target_weight DOUBLE NULL,
+                    goal VARCHAR(100) NULL,
+                    activity VARCHAR(100) NULL,
+                    workout_days INT DEFAULT 3,
+                    phone VARCHAR(40) NULL,
+                    email VARCHAR(255) NULL,
+                    experience VARCHAR(100) NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_members_user_id (user_id),
+                    CONSTRAINT fk_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+                ) ENGINE=InnoDB""",
+                """CREATE TABLE IF NOT EXISTS workouts (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    member_id BIGINT NOT NULL,
+                    title VARCHAR(255) NOT NULL,
+                    plan_json LONGTEXT NOT NULL,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_workouts_member_id (member_id)
+                ) ENGINE=InnoDB""",
+                """CREATE TABLE IF NOT EXISTS diets (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    member_id BIGINT NOT NULL,
+                    title VARCHAR(255) NOT NULL,
+                    plan_json LONGTEXT NOT NULL,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_diets_member_id (member_id)
+                ) ENGINE=InnoDB""",
+                """CREATE TABLE IF NOT EXISTS progress (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    member_id BIGINT NOT NULL,
+                    weight DOUBLE NOT NULL,
+                    note TEXT,
+                    recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_progress_member_id (member_id)
+                ) ENGINE=InnoDB"""
+            ]
+            for statement in statements:
+                cursor.execute(statement)
+            connection.commit()
+            admin_email = os.environ.get("TRAINER_EMAIL", "trainer@pratikmanefitness.in").lower()
+            admin_pass = os.environ.get("TRAINER_PASSWORD", "ChangeMe123!")
+            cursor.execute("SELECT id FROM users WHERE email=%s", (admin_email,))
+            if not cursor.fetchone():
+                cursor.execute(
+                    "INSERT INTO users(name,email,password,role) VALUES(%s,%s,%s,%s)",
+                    (TRAINER_NAME, admin_email, generate_password_hash(admin_pass), "trainer")
+                )
+            connection.commit()
+            _schema_ready = True
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            cursor.close()
+            connection.close()
 
-init_db()
+def db():
+    init_db()
+    return DBSession(_connect())
 
 def login_required(fn):
     @wraps(fn)
@@ -54,7 +161,13 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return jsonify(ok=True, database="connected", app="Pratik Mane Fitness")
+    try:
+        with db() as c:
+            c.execute("SELECT 1").fetchone()
+        return jsonify(ok=True, database="connected", engine="TiDB MySQL", app="Pratik Mane Fitness")
+    except Exception as exc:
+        app.logger.exception("Database health check failed")
+        return jsonify(ok=False, database="disconnected", error=str(exc)), 503
 
 @app.post("/api/register")
 def register():
@@ -67,7 +180,7 @@ def register():
             uid=cur.lastrowid
             c.execute("INSERT INTO members(user_id,name,email) VALUES(?,?,?)",(uid,name,email))
         return jsonify(ok=True)
-    except sqlite3.IntegrityError: return jsonify(error="Email already registered"),409
+    except mysql.connector.IntegrityError: return jsonify(error="Email already registered"),409
 
 @app.post("/api/login")
 def login():
