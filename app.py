@@ -120,7 +120,17 @@ def init_db():
                     title VARCHAR(255) NOT NULL,
                     content LONGTEXT NOT NULL,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-                ) ENGINE=InnoDB""",            ]
+                ) ENGINE=InnoDB""",
+                """CREATE TABLE IF NOT EXISTS trainer_resources (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    resource_type VARCHAR(40) NOT NULL,
+                    title VARCHAR(255) NOT NULL,
+                    content LONGTEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX idx_trainer_resources_type (resource_type)
+                ) ENGINE=InnoDB""",
+            ]
             for statement in statements:
                 cursor.execute(statement)
             connection.commit()
@@ -306,6 +316,50 @@ def save_public_plan():
             (key, title, content)
         )
     return jsonify(ok=True, message="Public plan updated.")
+
+@app.get("/api/resources")
+def list_resources():
+    with db() as c:
+        rows = c.execute("SELECT id,resource_type,title,content,created_at,updated_at FROM trainer_resources ORDER BY updated_at DESC,id DESC").fetchall()
+    return jsonify(resources=[{**dict(row), "created_at": str(row["created_at"]), "updated_at": str(row["updated_at"])} for row in rows])
+
+@app.post("/api/resources")
+@trainer_required
+def create_resource():
+    d = request.get_json() or {}
+    kind = (d.get("type") or "").strip().lower()
+    title = (d.get("title") or "").strip()
+    content = (d.get("content") or "").strip()
+    if kind not in ("exercise", "announcement", "service") or not title or not content:
+        return jsonify(error="Choose a resource type and enter a title and details."), 400
+    with db() as c:
+        cur = c.execute("INSERT INTO trainer_resources(resource_type,title,content) VALUES(?,?,?)", (kind,title,content))
+        resource_id = cur.lastrowid
+    return jsonify(ok=True,id=resource_id,message="Saved permanently to the fitness website.")
+
+@app.put("/api/resources/<int:resource_id>")
+@trainer_required
+def update_resource(resource_id):
+    d = request.get_json() or {}
+    kind = (d.get("type") or "").strip().lower()
+    title = (d.get("title") or "").strip()
+    content = (d.get("content") or "").strip()
+    if kind not in ("exercise", "announcement", "service") or not title or not content:
+        return jsonify(error="Choose a resource type and enter a title and details."), 400
+    with db() as c:
+        cur = c.execute("UPDATE trainer_resources SET resource_type=?,title=?,content=? WHERE id=?", (kind,title,content,resource_id))
+        if cur.rowcount == 0:
+            return jsonify(error="Resource not found"),404
+    return jsonify(ok=True,message="Resource updated.")
+
+@app.delete("/api/resources/<int:resource_id>")
+@trainer_required
+def delete_resource(resource_id):
+    with db() as c:
+        cur = c.execute("DELETE FROM trainer_resources WHERE id=?", (resource_id,))
+        if cur.rowcount == 0:
+            return jsonify(error="Resource not found"),404
+    return jsonify(ok=True,message="Resource deleted.")
 
 @app.get("/api/trainer")
 def trainer(): return jsonify(name=TRAINER_NAME,phone=TRAINER_PHONE,whatsapp="https://wa.me/91"+TRAINER_PHONE)
