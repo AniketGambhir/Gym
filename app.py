@@ -362,6 +362,93 @@ def delete_resource(resource_id):
             return jsonify(error="Resource not found"),404
     return jsonify(ok=True,message="Resource deleted.")
 
+
+def _number(data, key, label, minimum, maximum):
+    try:
+        value = float(data.get(key))
+    except (TypeError, ValueError):
+        raise ValueError(label + " must be a number.")
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{label} must be between {minimum} and {maximum}.")
+    return value
+
+@app.post("/api/tools/nutrition")
+def tool_nutrition():
+    d = request.get_json() or {}
+    try:
+        gender = (d.get("gender") or "").strip().title()
+        if gender not in ("Male", "Female"):
+            raise ValueError("Choose Male or Female for this BMR equation.")
+        age = _number(d, "age", "Age", 15, 100)
+        height = _number(d, "height", "Height", 100, 250)
+        weight = _number(d, "weight", "Weight", 25, 300)
+        activity = d.get("activity")
+        multipliers = {"Sedentary":1.2,"Light Activity":1.375,"Moderate Activity":1.55,"Very Active":1.725,"Extra Active":1.9}
+        if activity not in multipliers:
+            raise ValueError("Choose a valid activity level.")
+        goal = d.get("goal", "Maintain")
+        if goal not in ("Maintain", "Muscle Gain", "Weight Loss", "Fat Loss + Muscle Gain"):
+            raise ValueError("Choose a valid fitness goal.")
+        bmr = 10*weight + 6.25*height - 5*age + (5 if gender == "Male" else -161)
+        tdee = bmr * multipliers[activity]
+        adjustment = 250 if goal == "Muscle Gain" else -350 if goal in ("Weight Loss", "Fat Loss + Muscle Gain") else 0
+        calories = max(1200, tdee + adjustment)
+        protein_factor = 1.8 if goal in ("Muscle Gain", "Fat Loss + Muscle Gain") else 1.6 if goal == "Weight Loss" else 1.4
+        protein = weight * protein_factor
+        fat = weight * 0.8
+        carbs = max(0, (calories - protein*4 - fat*9) / 4)
+        fibre = max(25 if gender == "Male" else 21, 14*calories/1000)
+        return jsonify(ok=True, result={"bmr":round(bmr),"tdee":round(tdee),"calories":round(calories),"protein":round(protein),"carbs":round(carbs),"fat":round(fat),"fibre":round(fibre),"activity_multiplier":multipliers[activity],"calorie_adjustment":adjustment,"goal":goal},
+            explanation="BMR uses Mifflin–St Jeor. TDEE = BMR × activity multiplier. Goal calories adjust TDEE by +250 kcal for muscle gain, −350 kcal for weight loss/recomposition, or 0 for maintenance. Protein, fat and carbs are planning estimates.")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+@app.post("/api/tools/bmi")
+def tool_bmi():
+    d = request.get_json() or {}
+    try:
+        height = _number(d, "height", "Height", 100, 250) / 100
+        weight = _number(d, "weight", "Weight", 25, 300)
+        bmi = weight / (height * height)
+        category = "Underweight" if bmi < 18.5 else "Healthy range" if bmi < 25 else "Overweight" if bmi < 30 else "Obesity range"
+        return jsonify(ok=True, result={"bmi":round(bmi,1),"category":category}, explanation="BMI = weight in kilograms ÷ height in metres squared. Adult screening categories: below 18.5, 18.5–24.9, 25–29.9, and 30 or above. BMI is not a diagnosis and does not distinguish muscle from fat.")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+@app.post("/api/tools/water")
+def tool_water():
+    d = request.get_json() or {}
+    try:
+        weight = _number(d, "weight", "Weight", 25, 300)
+        litres = weight * 0.035
+        return jsonify(ok=True, result={"litres":round(litres,1),"millilitres":round(litres*1000)}, explanation="This simple baseline estimate uses 35 mL per kg of body weight. Heat, exercise, sweating, pregnancy and medical conditions can change fluid needs. Do not force fluids; follow clinician advice where applicable.")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+@app.post("/api/tools/body-fat")
+def tool_body_fat():
+    d = request.get_json() or {}
+    try:
+        gender = (d.get("gender") or "").strip().title()
+        if gender not in ("Male", "Female"):
+            raise ValueError("Choose Male or Female for the US Navy equation.")
+        height = _number(d, "height", "Height", 100, 250)
+        waist = _number(d, "waist", "Waist", 30, 200)
+        neck = _number(d, "neck", "Neck", 20, 80)
+        to_inches = lambda cm: cm / 2.54
+        if gender == "Male":
+            if waist <= neck:
+                raise ValueError("Waist measurement must be greater than neck measurement.")
+            value = 86.010*__import__("math").log10(to_inches(waist-neck))-70.041*__import__("math").log10(to_inches(height))+36.76
+        else:
+            hip = _number(d, "hip", "Hip", 40, 220)
+            if waist + hip <= neck:
+                raise ValueError("Please check waist, hip and neck measurements.")
+            value = 163.205*__import__("math").log10(to_inches(waist+hip-neck))-97.684*__import__("math").log10(to_inches(height))-78.387
+        return jsonify(ok=True, result={"body_fat":round(max(2,min(60,value)),1)}, explanation="Uses the US Navy circumference equation with measurements in centimetres converted to inches. Measure consistently; this is a rough estimate, not a clinical body-composition test.")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
 @app.get("/api/trainer")
 def trainer(): return jsonify(name=TRAINER_NAME,phone=TRAINER_PHONE,whatsapp="https://wa.me/91"+TRAINER_PHONE)
 
