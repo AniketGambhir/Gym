@@ -216,7 +216,7 @@ def add_member():
             ((linked["id"] if linked else None),)+tuple(d.get(k) for k in ["name","age","gender","height","weight","target_weight","goal","activity","workout_days","phone","email","experience"]))
             mid=cur.lastrowid
         return jsonify(ok=True,id=mid)
-    except sqlite3.IntegrityError: return jsonify(error="Could not add member"),400
+    except mysql.connector.IntegrityError: return jsonify(error="Could not add member"),400
 
 @app.put("/api/members/<int:mid>")
 @trainer_required
