@@ -114,8 +114,7 @@ def init_db():
                     note TEXT,
                     recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     INDEX idx_progress_member_id (member_id)
-                ) ENGINE=InnoDB"""
-
+                ) ENGINE=InnoDB""",
                 """CREATE TABLE IF NOT EXISTS public_plans (
                     plan_key VARCHAR(40) PRIMARY KEY,
                     title VARCHAR(255) NOT NULL,
