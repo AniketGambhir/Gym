@@ -347,9 +347,10 @@ def update_resource(resource_id):
     if kind not in ("exercise", "announcement", "service") or not title or not content:
         return jsonify(error="Choose a resource type and enter a title and details."), 400
     with db() as c:
-        cur = c.execute("UPDATE trainer_resources SET resource_type=?,title=?,content=? WHERE id=?", (kind,title,content,resource_id))
-        if cur.rowcount == 0:
+        exists = c.execute("SELECT id FROM trainer_resources WHERE id=?", (resource_id,)).fetchone()
+        if not exists:
             return jsonify(error="Resource not found"),404
+        c.execute("UPDATE trainer_resources SET resource_type=?,title=?,content=? WHERE id=?", (kind,title,content,resource_id))
     return jsonify(ok=True,message="Resource updated.")
 
 @app.delete("/api/resources/<int:resource_id>")
