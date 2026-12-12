@@ -98,8 +98,9 @@ def add_member():
     if any(not d.get(k) for k in required): return jsonify(error="Name and email are required"),400
     try:
         with db() as c:
-            cur=c.execute("INSERT INTO members(name,age,gender,height,weight,target_weight,goal,activity,workout_days,phone,email,experience) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            tuple(d.get(k) for k in ["name","age","gender","height","weight","target_weight","goal","activity","workout_days","phone","email","experience"]))
+            linked = c.execute("SELECT id FROM users WHERE email=?",((d.get("email") or "").lower().strip(),)).fetchone()
+            cur=c.execute("INSERT INTO members(user_id,name,age,gender,height,weight,target_weight,goal,activity,workout_days,phone,email,experience) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ((linked["id"] if linked else None),)+tuple(d.get(k) for k in ["name","age","gender","height","weight","target_weight","goal","activity","workout_days","phone","email","experience"]))
             mid=cur.lastrowid
         return jsonify(ok=True,id=mid)
     except sqlite3.IntegrityError: return jsonify(error="Could not add member"),400
