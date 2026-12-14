@@ -105,6 +105,68 @@ body{background-image:radial-gradient(ellipse at 8% 0%,rgba(183,243,74,.075),tra
 #tools .toolStage .publicCard #publicNutritionResult .macro div{border:1px solid #344638}
 @media(max-width:1050px){.publicNav{height:auto;min-height:78px;flex-wrap:wrap;padding:15px 20px}.publicNav nav{order:3;width:100%;overflow-x:auto;justify-content:flex-start;gap:20px}.toolPicker{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.toolPicker{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.toolChoice{padding:12px 10px;font-size:12px}.toolChoice span{white-space:normal}.publicNav nav{gap:17px}.publicNav nav a{font-size:12px}}
+
+/* FINAL RESPONSIVE LAYOUT: phones, tablets, laptops and wide screens */
+img,video,canvas,svg{max-width:100%;height:auto}
+input,select,textarea,button{max-width:100%}
+#publicView,.shell,.main,.publicSection,.publicAbout,.publicContact{min-width:0}
+.publicNav{width:100%;min-width:0}
+.publicNav .brand{flex:0 1 auto;min-width:0}
+.publicNav nav{min-width:0;max-width:100%}
+.publicHeroText,.publicCard,.card,.trainerModalBox,.loginbox{min-width:0}
+.publicCards,.grid,.cols,.formgrid,.macro,.days{min-width:0}
+.publicCards>* ,.grid>* ,.cols>* ,.formgrid>*{min-width:0}
+.tablewrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{min-width:560px}
+canvas{max-width:100%}
+.field input,.field select,.field textarea,.trainerModalBox textarea{min-width:0}
+@media(min-width:1500px){.publicSection{padding-left:clamp(80px,9vw,160px);padding-right:clamp(80px,9vw,160px)}}
+@media(max-width:900px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .side{position:relative;top:auto;width:100%;height:auto}
+  .main{padding:26px clamp(16px,3vw,30px) 48px}
+  .publicNav{position:sticky;top:0;z-index:30}
+  .publicNav nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:3px}
+  .publicNav nav a{flex:0 0 auto}
+  .publicAbout,.publicContact{flex-wrap:wrap}
+}
+@media(max-width:640px){
+  .publicNav{gap:12px;padding:12px 15px}
+  .publicNav .brand{font-size:20px}
+  .publicNav nav{gap:16px;width:100%;order:3}
+  .publicNav nav a{font-size:12px}
+  .publicNav>.btn{margin-left:auto}
+  .publicHero{min-height: min(72vh,560px);padding:48px 20px;background-position:center}
+  .publicHero h1{font-size:clamp(40px,12vw,60px);overflow-wrap:anywhere}
+  .publicHero p{font-size:15px}
+  .publicSection{padding:48px 16px}
+  .publicCards,.grid,.cols,.formgrid,.days{grid-template-columns:minmax(0,1fr)}
+  .macro{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .toolPicker{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .toolChoice{min-width:0;overflow-wrap:anywhere}
+  .main{padding:18px 12px 36px}
+  .top{width:100%;flex-wrap:wrap}
+  .top>*{min-width:0}
+  .card,.publicCard{padding:16px}
+  .sectionhead{flex-wrap:wrap}
+  .sectionhead>*{min-width:0}
+  .publicAbout,.publicContact{padding:42px 16px}
+  .publicFooter{flex-wrap:wrap}
+  .trainerModal{padding:10px}
+  .trainerModalBox{padding:22px 16px;max-height:94dvh}
+  .actions{flex-wrap:wrap}
+  .field input,.field select,.field textarea{font-size:16px}
+  .btn{white-space:normal}
+}
+@media(max-width:360px){
+  .publicNav .brand{font-size:17px}
+  .toolPicker{grid-template-columns:minmax(0,1fr)}
+  .macro{grid-template-columns:minmax(0,1fr)}
+  .publicHero h1{font-size:38px}
+  .card,.publicCard{padding:13px}
+}
+@media(hover:none){.btn:hover,.publicCard:hover,.toolChoice:hover{transform:none}}
+
 </style>
 <link rel="manifest" href="/static/manifest.json">
 <meta name="theme-color" content="#101810">
