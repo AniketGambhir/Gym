@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "Pratik Mane Fitness",
+  "short_name": "PM Fitness",
+  "description": "Pratik Mane Fitness workout, diet and progress management.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101810",
+  "theme_color": "#101810",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/static/icons/gym-app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
